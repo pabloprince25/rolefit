@@ -1,0 +1,17 @@
+.openai/
+node_modules/
+.env
+.env.*
+.DS_Store
+Thumbs.db
+*.docx
+*.doc
+*.pdf
+*.rtf
+*.zip
+*.log
+/work/
+/outputs/
+/out/
+/private/
+/Rolefit.html
