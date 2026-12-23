@@ -511,7 +511,7 @@ const CVEngine = (() => {
     const companyLabel=jl.find(l=>/^(?:company|employer|organisation|organization)\s*[:\-]/i.test(l));
     let company=companyLabel?companyLabel.replace(/^(?:company|employer|organisation|organization)\s*[:\-]\s*/i,''):(/\s+(?:at|@)\s+/i.test(first)?parts[1]:'');
     if(!company && jl[1] && /\s+\|\s+/.test(jl[1]) && !skipLine.test(jl[1]) && !heading.test(jl[1]))company=jl[1].split('|')[0].trim();
-    if(!company && jl[1] && /\b(?:ltd|plc|limited|inc|llc|group|studio|college|school|university|trust)\.?$/i.test(jl[1]))company=jl[1];
+    if(!company && jl[1] && wordCount(jl[1])<=7 && !/^(?:teach|help|support|work with|join|you|we|apply|responsible for)\b/i.test(jl[1]) && /\b(?:ltd|plc|limited|inc|llc|group|studio|college|school|university|trust)\.?$/i.test(jl[1]))company=jl[1];
     if(!company && parts[1] && /\b(?:ltd|plc|limited|inc|llc|group|studio|college|school|trust)\.?$/i.test(parts[1]))company=parts[1];
     company=(company||'').split(/\s+(?:is|are|we|you|in|to|with|for|will)\s+|[|,;]|\.\s+/i)[0].replace(/[.:]$/,'').trim();
     if(wordCount(company)>7||company.length>65||/^(?:remote|hybrid|full time|liverpool|london|manchester|uk)$/i.test(company))company='';
@@ -928,33 +928,12 @@ const CVEngine = (() => {
     if(match.length)tips.push({title:'Reorder your skills for this vacancy',text:'Put the strongest overlaps first. Keep supporting tools lower down and remove anything irrelevant to this role.',quote:match.slice(0,7).map(k=>k.name).join('  ·  ')});
     if(!tips.length)tips.push({title:'Start with a transferable example',text:'Choose a task with a similar goal and explain how you completed it. Include a specific outcome you can discuss at interview.',source:reqs[0].source});
     const band=score>=85?'Strong match':score>=70?'Good match':score>=50?'Partial match':'Limited match';
-    return {ids,job,reqs,basics,score,band,match,missing,thin,breakdown,examples,action,tips,years};
+    return cover.attach({ids,job,reqs,basics,score,band,match,missing,thin,breakdown,examples,action,tips,years},cv);
   }
-  function letter(report,ids=report.ids){
-    const {role,company,name}=ids;
-    const post=role?'the '+role+(/\b(?:role|position|post)$/i.test(role)?'':' position'):'the advertised role';
-    const dest=company?' at '+company:'';
-    const intro='I am writing to apply for '+post+dest+'.';
-    const examples=report.examples.filter(x=>x.letter).slice(0,2);
-    const matched=report.match.filter(x=>!x.extra);
-    const interests=(matched.length?matched:report.reqs.filter(x=>!x.extra)).slice(0,2).map(t=>t.name);
-    let opening=interests.length?' Your emphasis on '+join(interests)+' particularly interests me.':'';
-    const already=new Set(examples.flatMap(x=>x.relevant));
-    const more=matched.filter(x=>!already.has(x)&&!interests.includes(x.name)).slice(0,3).map(t=>t.name);
-    const parts=['Dear Hiring Manager,',intro+opening];
-    if(examples.length){
-      parts.push(examples.map(x=>asPerson(x.line)).join(' '));
-    }else{
-      parts.push('[Describe one project or responsibility relevant to '+(interests.length?join(interests):'this vacancy')+'. Explain what you did and what changed as a result.]');
-    }
-    if(more.length){
-      parts.push('My background also includes '+join(more)+'. I would welcome the opportunity to discuss how I could put that experience to work for '+(company||'your team')+'.');
-    }else{
-      parts.push('I would welcome the chance to discuss how my experience could contribute to the work of '+(company||'your team')+'.');
-    }
-    parts.push('Thank you for considering my application. I look forward to hearing from you.','Yours faithfully,\n'+(name||'[Your name]'));
-    return parts.join('\n\n');
-  }
+  const cover=(typeof module!=='undefined'&&module.exports?require('./letter.js'):createCoverLetters)(
+    {norm,wordCount,cvLines,asPerson,pastVerb,jobLines,number}
+  );
+  const {letter,reviewLetter,example:letterExample}=cover;
   // Work on a separate draft. Never turn an absent requirement into a CV claim.
   const sectionTitles = new Map([
     'Profile','Professional profile','Professional summary','Summary','Personal statement','Career objective','Objective',
@@ -1275,6 +1254,6 @@ const CVEngine = (() => {
     if(!changes.length&&text!==source)changes.push('Tidied spacing and bullet points.');
     return {text,changes,edits};
   }
-  return {analyse,letter,revise,compareDraft,cleanAdvert,exampleLocations,withExample,evidencePlan,exampleHint,sectionName,bulletPattern,sample,wordCount,identify};
+  return {analyse,letter,reviewLetter,letterExample,revise,compareDraft,cleanAdvert,exampleLocations,withExample,evidencePlan,exampleHint,sectionName,bulletPattern,sample,wordCount,identify};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=CVEngine;

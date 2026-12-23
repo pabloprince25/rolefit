@@ -2,7 +2,7 @@
 
 [Open Rolefit](https://rolefit-cv-match-4p7k.colorfulcarrot2.chatgpt.site)
 
-Rolefit compares a CV and a job advert in a browser. It uses a deterministic English-language matching engine and a letter template. There is no AI service, application server, user account or telemetry.
+Rolefit compares a CV and a job advert in a browser. It uses a deterministic English-language matching engine and a rule-based cover letter editor. There is no AI service, application server, user account or telemetry.
 
 ## Run the site
 
@@ -18,9 +18,25 @@ Add your CV and paste the job advert, or choose **Try an example** to fill both 
 
 - **Match** shows the original score and a link to the revised draft. Expand a section to see improvements, tailoring tips or the score breakdown. Select a keyword to compare its source lines.
 - **Updated CV** lets you review the changes, edit the draft and download it. The draft score updates as you type.
-- **Cover letter** gives you a separate draft based on the original inputs. Use **Edit details** to check the detected name, role and employer. Changing these details creates a new draft and replaces manual edits. Choose **Copy** or **Download Word** when ready.
+- **Cover letter** selects a relevant example, keeps the context behind it and suggests how you might help the team. Select **Personalise** to give a reason in your own words, edit the example or correct the name, role and employer. Check any proposed approach before using it. **Update draft** rewrites the letter. **Undo rewrite** brings back the last version while the new draft is unchanged. Choose **Copy** or **Download Word** for the finished letter.
 
 File selection starts a three-second window. You can cancel or type the advert while the file is read. If extraction takes longer, the app waits for it to complete. Pasting CV text and opening saved reports do not trigger this countdown.
+
+## Review a cover letter
+
+Expand **Letter review** above the editor. Each row is worth 0, 1 or 2. Editing the letter updates this review without changing the CV score. A skills list on its own earns no example points. The same checks apply to an edited letter or text pasted into the editor.
+
+| Check | 0 · Missing | 1 · Partial | 2 · Clear |
+| --- | --- | --- | --- |
+| Motivation | No reason given | General interest | A personal reason or relevant career change |
+| Job or employer | No reference to the work | Title, employer or general overlap | Role or employer plus a specific detail from the advert |
+| Example and impact | Skills only | A personal action | Action with an outcome or scale |
+| Contribution | No offer | A general offer | An example and a concrete step related to the work |
+| Clarity and finish | Empty or unfinished | Structure, length or wording needs attention | Short paragraphs, greeting, sign-off and name |
+
+The ten-point scale is a Rolefit writing aid inspired by the [Cuyamaca Career Center rubric](https://www.cuyamaca.edu/student-support/career-center/pdf/cover-letter-rubric.pdf) and [Oxford’s guidance on covering letters](https://www.ox.ac.uk/careers/careers-guidance/job-search-and-applications/writing-applications/cover-letters). It looks for English words, sentence patterns and overlap with the advert. It can miss unusual phrasing or give credit for a weak example. It cannot check sincerity, verify claims, proofread reliably or predict a hiring decision.
+
+Only the original CV, the advert and your optional answers inform a new letter. If your best example is in the updated CV, copy it into **Personalise**. Unfinished prompts trigger a warning before copying or exporting. Existing saved letters keep their original text. Saving a report also saves your personalisation notes in the browser.
 
 ## Download a revised CV
 
@@ -54,6 +70,7 @@ The first two parts round separately. Bands start at 50 for partial, 70 for good
 
 - `dist/index.html` and `dist/style.css` contain the responsive form and report layout.
 - `dist/engine.js` exposes `CVEngine.analyse(cv, job)` and `CVEngine.letter(report, details)`. The inputs and result objects separate text analysis from the interface.
+- `dist/letter.js` selects CV evidence, suggests future contributions and reviews the text with `CVEngine.reviewLetter(text, report, details)`. Load it before the engine when using the browser files directly.
 - `dist/app.js` handles the views, validation, report navigation, local saves and exports.
 - `dist/word.js` maps text edits back to paragraphs and text runs. It verifies the edited text before export and retains unchanged file parts. The bundled Word library exposes its JSZip and SAX readers for this feature.
 - `dist/documents.js` reads files locally and produces CVs and Word cover letters. The reader uses PDF.js for PDF, the bundled JSZip and SAX libraries for DOCX, and TextDecoder for TXT.

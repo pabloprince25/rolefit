@@ -23,6 +23,67 @@ test('the example demonstrates supported wording changes with ordinary scoring',
   assert.match(draft,/troubleshooting \(debugging\)/i);
   assert.doesNotMatch(draft,/\bGit\b|Docker|TypeScript|unit tests/i);
 });
+
+test('a letter explains the work and leaves the CV match untouched',()=>{
+  const {reviewLetter}=require('./dist/engine');
+  const report=analyse(sample.cv,sample.job),score=report.score;
+  const draft=letter(report);
+  assert.match(draft,/28%/);
+  assert.match(draft,/booking software for local venues/);
+  assert.match(draft,/test.+phone/i);
+  assert.doesNotMatch(draft,/your emphasis on|my background also includes|JavaScript revision tool|passionate|Docker/i);
+  const check=reviewLetter(draft,report);
+  assert.deepEqual(check.checks.map(c=>c.key),['why','specific','example','offer','clarity']);
+  assert.equal(check.checks[0].points,0);
+  const why='I want to work on bookings for local venues because I’ve seen how a missed request can cost a small business a customer.';
+  const personal=letter(report,report.ids,{why});
+  assert.ok(personal.includes(why));
+  assert.ok(reviewLetter(personal,report).score>check.score);
+  assert.equal(report.score,score);
+  assert.equal(analyse(sample.cv,sample.job).score,score);
+});
+test('review scores visible evidence rather than repeated keywords or generic enthusiasm',()=>{
+  const {reviewLetter}=require('./dist/engine');
+  const r=analyse(sample.cv,sample.job);
+  const review=text=>reviewLetter(text,r);
+  assert.equal(review('   ').score,0);
+  assert.equal(review('React JavaScript SQL Python '.repeat(100)).checks[2].points,0);
+  assert.ok(review('I want this job because I am a passionate developer.').checks[0].points<2);
+  assert.ok(review('I am applying for the Junior Software Developer role at Northbank Studio.').checks[1].points<2);
+  assert.equal(review('I rewrote the instructions so customers could finish the form without calling us.').checks[2].points,2);
+  assert.equal(review('I built a booking form in React.').checks[2].points,1);
+  assert.equal(review('I want to write automated tests with Python.').checks[2].points,0);
+  assert.ok(review('My background also includes JavaScript, React and SQL.').score<4);
+  const unfinished=review(letter(r)+'\n\n[Your name]');
+  assert.equal(unfinished.unfinished,true);
+  assert.equal(unfinished.checks[4].points,0);
+});
+test('the draft links a task to its follow-up, keeps actual goals and skips irrelevant examples',()=>{
+  const cv='Taylor Green\nI am a tutor looking to return to publishing.\nExperience\n• Built a dashboard to compare regional sales data.\n• Used Python to display the data.\n• Taught Level 3 maths to 80 students a year.';
+  const r=analyse(cv,'Data Analyst\nEssential skills\nPython and data quality. Prepare dashboards for colleagues.');
+  const draft=letter(r);
+  assert.match(draft,/dashboard to compare regional sales data/);
+  assert.match(draft,/Python to display the data/);
+  assert.doesNotMatch(draft,/return to publishing|80 students/);
+  const other=letter(analyse(cv,'Commis Chef\nFood hygiene and time management.\nLevel 2 certificate required.'));
+  assert.match(other,/\[Describe one/);
+  assert.doesNotMatch(other,/80 students|Python|publishing/);
+  assert.match(letter(analyse('Taylor Green\nI am a designer looking to return to teaching.\nTaught basic science to 30 pupils.','Science Teacher\nTeach science to pupils.')),/return to teaching/);
+  assert.equal(identify('Science Lecturer\nTeach chemistry to students before they start university.','Sam Lee').company,'');
+});
+test('personal details take priority and do not manufacture experience for missing skills',()=>{
+  const r=analyse('Sam Taylor\nSkills\nSQL','Data Analyst\nEssential skills\nPython and reporting.');
+  const notes={story:'I clarified a sales report so managers could compare trends.',why:'I enjoy helping colleagues make sense of a difficult decision.'};
+  const personalised=letter(r,{...r.ids,company:'Harbour Ltd'},notes);
+  assert.ok(personalised.includes(notes.story)&&personalised.includes(notes.why));
+  assert.match(personalised,/Harbour Ltd/);
+  assert.doesNotMatch(personalised,/Python|\[Describe one/);
+  assert.match(letter(r),/\[Describe one/);
+  const noClaim=letter(analyse('Sam Taylor\nI have never used Python in client projects.\nI want to use Python in future.','Developer\nEssential skills\nPython.'));
+  assert.doesNotMatch(noClaim,/I (?:used|developed|built|want to use)/);
+  assert.match(noClaim,/\[Describe one/);
+});
+
 test('high alignment and extra evidence improve the score',()=>{
   const j='Essential skills\nPython, SQL\nDesirable\nDocker';
   const t='Skills\nPython, SQL';
@@ -270,6 +331,21 @@ test('the downloaded HTML imports, edits and exports Word without network, modul
   vm.runInContext("selectTab('letter')",context);
   assert.doesNotMatch(get('reportBody').innerHTML,/draftSummary|revisionText|downloadEdited/);
   assert.match(get('reportBody').innerHTML,/exportLetter/);
+  assert.match(get('reportBody').innerHTML,/id="letterCheck"/);
+  assert.match(get('letterPoints').textContent,/^\d+\/10$/);
+  const before=get('letterText').value;
+  get('letterText').value+=' My manual edit.';
+  get('letterText').oninput();
+  get('adjust').onclick();
+  get('field-name').value='Casey Green';
+  get('field-role').value='Junior Software Developer';
+  get('field-company').value='Northbank Studio';
+  get('letterWhy').value='I enjoy helping venue staff because I worked in a busy theatre.';
+  get('dialogOk').onclick();
+  assert.match(get('letterText').value,/busy theatre/);
+  assert.equal(get('undoLetter').hidden,false);
+  get('undoLetter').onclick();
+  assert.equal(get('letterText').value,before+' My manual edit.');
   vm.runInContext("selectTab('cv')",context);
   assert.match(get('revisionScore').innerHTML,/Original \d+\/100/);
   assert.match(get('revisionScore').innerHTML,/Draft match \d+\/100/);

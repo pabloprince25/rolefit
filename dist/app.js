@@ -72,8 +72,8 @@ function how(){
   modal('How Rolefit works',
     '<ol class="help-steps"><li><strong>Add your CV and job advert.</strong> Upload a PDF, DOCX or TXT file, or paste your CV. Copy the full job description into the second box.</li>'+
     '<li><strong>Check your match.</strong> See which requirements your CV covers. Open any of the three sections for more detail.</li>'+
-    '<li><strong>Review your drafts.</strong> Choose Updated CV or Cover letter, edit the text and download it. Your original file stays unchanged.</li></ol>'+
-    '<details class="help-detail"><summary>Files and privacy</summary><p>Everything runs in your browser without AI. Only Save stores a report on this device. It includes both drafts, the advert, your CV text and the original Word file if supplied. Anyone using this browser profile can view it. Remove saved reports in Saved.</p>'+
+    '<li><strong>Review your drafts.</strong> Choose Updated CV or Cover letter. Use Personalise to add your motivation and a real example. Check the suggested wording, then download. Your original file stays unchanged.</li></ol>'+
+    '<details class="help-detail"><summary>Files and privacy</summary><p>Everything runs in your browser without AI. Only Save stores a report on this device. It includes both drafts, your letter notes, the advert, your CV text and the original Word file if supplied. Anyone using this browser profile can view it. Remove saved reports in Saved.</p>'+
     '<p>Scanned PDFs need text recognition first. Check the reading order with Review text. Use Choose pages to select one CV from a longer PDF. New PDFs use one column. To keep a Word layout, upload a DOCX and choose Word when downloading.</p></details>'+
     '<details class="help-detail"><summary>How the score works</summary>'+scoreExplanation()+'</details>');
 }
@@ -328,14 +328,14 @@ function saveNow(){
   refreshSaved();
   const {cv,job,letter,ids,analysis}=current;
   const id=current.id||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9);
-  const item={cv,job,ids,letter,id,score:analysis.score,at:Date.now(),updatedCv:current.updatedCv,word:packOriginal(current.word),keepWord:current.keepWord,pdfInput:!!current.pdfInput,asPdf:!!current.asPdf};
+  const item={cv,job,ids,letter,letterNotes:current.letterNotes,id,score:analysis.score,at:Date.now(),updatedCv:current.updatedCv,word:packOriginal(current.word),keepWord:current.keepWord,pdfInput:!!current.pdfInput,asPdf:!!current.asPdf};
   if(!writeSaved([item,...saved.filter(o=>o.id!==id)]))return;
-  current.id=id;current.dirty=false;current.templateChanged=false;updateSave();toast('Report saved in this browser.');
+  current.id=id;current.dirty=false;current.templateChanged=false;current.letterSettingsChanged=false;updateSave();toast('Report saved in this browser.');
 }
 function saveReport(){
   if(current.id&&!current.dirty){openSaved();return}
   if((!current.id&&!saved.length)||(current.word&&(!current.id||current.templateChanged))){
-    modal('Save on this device?','<p>Your CV drafts, job description and letter will be stored in this browser profile. '+(current.word?'This includes a copy of the complete original Word document and its metadata. ':'')+' Other people using this profile can view them. You can remove reports in Saved.</p>','Save report',saveNow);
+    modal('Save on this device?','<p>Your CV drafts, job description, letter and personalisation notes will be stored in this browser profile. '+(current.word?'This includes a copy of the complete original Word document and its metadata. ':'')+' Other people using this profile can view them. You can remove reports in Saved.</p>','Save report',saveNow);
   }else saveNow();
 }
 function updateSave(){
@@ -350,7 +350,9 @@ function readSaved(entry){
       const analysis=CVEngine.analyse(entry.cv,entry.job);
       const ids=Object.fromEntries(['name','role','company'].map(k=>[k,typeof entry.ids?.[k]==='string'?entry.ids[k]:analysis.ids[k]]));
       const word=unpackOriginal(entry.word);
-      current={id:entry.id,word,keepWord:!!word&&entry.keepWord!==false,cv:entry.cv,job:entry.job,letter:entry.letter,analysis,ids,draft:CVEngine.letter(analysis,ids),delta:null,dirty:false};
+      const letterNotes=Object.fromEntries(['why','story'].map(k=>[k,typeof entry.letterNotes?.[k]==='string'?entry.letterNotes[k]:'']));
+      const draft=CVEngine.letter(analysis,ids,letterNotes);
+      current={id:entry.id,word,keepWord:!!word&&entry.keepWord!==false,cv:entry.cv,job:entry.job,letter:typeof entry.letter==='string'?entry.letter:draft,analysis,ids,draft,letterNotes,delta:null,dirty:false};
       current.pdfInput=!!entry.pdfInput;current.asPdf=!!entry.asPdf;
       prepareCv(entry.updatedCv);setInputs(current.cv,current.job,word,current.pdfInput);activeTab='overview';renderReport();show('report');
     }catch{toast('This saved report could not be read.')}
@@ -469,7 +471,7 @@ function downloadReport(){
 }
 
 function hasEdits(){
-  return current&&current.dirty&&(current.letter!==current.draft||current.updatedCv!==current.revision.text);
+  return current&&current.dirty&&(current.letter!==current.draft||!!current.letterSettingsChanged||current.updatedCv!==current.revision.text);
 }
 function prepareCv(savedText){
   current.revision=CVEngine.revise(current.cv,current.analysis);
@@ -737,37 +739,89 @@ function renderCv(){
   $('downloadEdited').onclick=downloadCv;
 }
 function renderLetter(){
+  const report=current;
   $('reportBody').innerHTML='<div class="panel letter-panel">'+
-    '<div class="editor-top"><button class="text-button" id="adjust">'+icon('SlidersHorizontal')+'Edit details</button>'+
+    '<div class="editor-top"><button class="text-button" id="adjust">'+icon('SlidersHorizontal')+'Personalise</button>'+
     '<div class="file-actions"><button class="text-button" id="copyLetter">'+icon('Copy')+'Copy</button><button class="primary" id="exportLetter">'+icon('Download')+'Download Word</button></div></div>'+
-    '<p class="caution" id="placeholderNote" hidden>'+icon('CircleAlert')+'Replace the text in square brackets with your own details.</p>'+
-    '<label class="editor-label" for="letterText">Edit your cover letter</label><textarea class="editor-letter" id="letterText" spellcheck="true" maxlength="50000"></textarea>'+
-    '<div class="letter-meta"><span id="letterCount"></span><button class="link" id="restoreDraft">'+icon('RotateCcw')+'Reset letter</button></div></div>';
-  const t=$('letterText');t.value=current.letter;
+    '<details class="fold letter-check" id="letterCheck"><summary><span>Letter review</span><strong id="letterPoints"></strong>'+icon('ChevronDown')+'</summary>'+
+    '<div class="letter-review"><p>Each check gets 0 for missing, 1 for partial or 2 for clear evidence. These are writing prompts. They don’t affect your CV score or predict an interview.</p>'+
+    '<ol id="letterChecks"></ol><p>Check the facts and read it aloud. Only you can judge whether it sounds like you.</p></div></details>'+
+    '<p id="letterHint" class="letter-hint"></p>'+
+    '<label class="editor-label" for="letterText">Edit your cover letter</label><textarea class="editor-letter" id="letterText" aria-describedby="letterHint" spellcheck="true" maxlength="50000"></textarea>'+
+    '<div class="letter-meta"><span id="letterCount"></span><button class="link" id="undoLetter" hidden>'+icon('RotateCcw')+'Undo rewrite</button><button class="link" id="restoreDraft">'+icon('RotateCcw')+'Reset letter</button></div></div>';
+  const t=$('letterText');t.value=report.letter;
+  let timer,review;
+  function refresh(){
+    clearTimeout(timer);
+    if(report!==current||t!==$('letterText')||activeTab!=='letter')return;
+    review=CVEngine.reviewLetter(t.value,report.analysis,report.ids);
+    $('letterPoints').textContent=review.score+'/10';
+    $('letterChecks').innerHTML=review.checks.map(c=>'<li><strong>'+esc(c.label)+'</strong><span>'+c.points+'/2</span><p>'+esc(c.tip)+'</p></li>').join('');
+    const gap=review.checks.find(c=>!c.points)||review.checks.find(c=>c.points===1);
+    const hint=$('letterHint');
+    hint.classList.toggle('unfinished',review.unfinished);
+    hint.textContent=review.unfinished?'Replace the prompts in square brackets or add the missing details in Personalise.':
+      !t.value.trim()?'Reset the draft or start writing to see feedback.':
+      gap?.key==='why'?'Use Personalise to explain why you want this job in your own words.':
+      gap?gap.tip:'Read the letter aloud and check that the suggested approach fits how you’d work.';
+  }
   function recount(){
     const n=wordCount(t.value);
     $('letterCount').textContent=n.toLocaleString('en-GB')+(n===1?' word':' words');
-    $('placeholderNote').hidden=!/\[[^\]]+\]/.test(t.value);
-    $('restoreDraft').hidden=t.value===current.draft;
+    $('restoreDraft').hidden=t.value===report.draft;
+    $('undoLetter').hidden=!report.previousLetter||t.value!==report.draft;
     $('copyLetter').disabled=$('exportLetter').disabled=!t.value.trim();
   }
-  recount();
-  t.oninput=()=>{current.letter=t.value;current.dirty=true;updateSave();recount()};
+  function apply(value){
+    t.value=value;report.letter=value;report.dirty=true;updateSave();recount();refresh();t.scrollTop=0;
+  }
+  recount();refresh();
+  t.oninput=()=>{
+    report.letter=t.value;report.dirty=true;updateSave();recount();
+    clearTimeout(timer);timer=setTimeout(refresh,200);
+  };
   $('adjust').onclick=()=>{
     const fields=[['name','Your name'],['role','Job title'],['company','Employer']];
-    const html=fields.map(([k,label])=>'<label class="detail-field">'+label+'<input type="text" maxlength="120" autocomplete="off" id="field-'+k+'" value="'+esc(current.ids[k])+'" placeholder="Optional"></label>').join('');
-    modal('Edit letter details','<p>Check the details picked up from your documents. Updating them creates a fresh draft'+(t.value!==current.draft?' and replaces your letter edits':'')+'.</p>'+html,'Update draft',()=>{
-      current.ids=Object.fromEntries(fields.map(([k])=>[k,$('field-'+k).value.trim()]));
-      current.draft=CVEngine.letter(current.analysis,current.ids);
-      t.value=current.draft;t.oninput();$('roleName').innerHTML=reportHeading(current.ids);t.scrollTop=0;
+    const details=fields.map(([k,label])=>'<label class="detail-field">'+label+'<input type="text" maxlength="120" autocomplete="off" id="field-'+k+'" value="'+esc(report.ids[k])+'" placeholder="Optional"></label>').join('');
+    const previous=report.letterNotes||{};
+    const automatic=CVEngine.letterExample(report.analysis);
+    const notes='<p>Use complete sentences. Your answers go directly into the letter.</p>'+
+      '<label class="detail-field">Why this role or employer?<textarea id="letterWhy" rows="3" maxlength="550" placeholder="What caught your attention, and why does it matter to you?"></textarea></label>'+
+      '<label class="detail-field">What did you do, and who benefited?<textarea id="letterStory" rows="4" maxlength="1000" placeholder="Describe a real example from work, study or volunteering."></textarea></label>'+
+      '<p class="note-source">'+(automatic?'The suggested example comes from your CV. Edit it or write your own. Clear it to use the CV suggestion again.':'Choose one specific task, the action you took and what changed.')+'</p>'+
+      '<details class="help-detail"'+(!report.ids.name||!report.ids.role?' open':'')+'><summary>Name, job title and employer</summary>'+details+'</details>';
+    modal('Personalise your letter',notes+(t.value!==report.draft?'<p class="rewrite-notice">A new draft will replace your manual edits. You can undo the rewrite in the editor.</p>':''),'Update draft',()=>{
+      const ids=Object.fromEntries(fields.map(([k])=>[k,$('field-'+k).value.trim()]));
+      const example=$('letterStory').value.trim();
+      const letterNotes={why:$('letterWhy').value.trim(),story:example===automatic?'':example};
+      const draft=CVEngine.letter(report.analysis,ids,letterNotes);
+      if(draft===report.draft&&fields.every(([k])=>ids[k]===report.ids[k])&&['why','story'].every(k=>letterNotes[k]===(previous[k]||'')))return;
+      report.previousLetter={letter:report.letter,draft:report.draft,ids:report.ids,letterNotes:report.letterNotes};
+      Object.assign(report,{ids,draft,letterNotes,letterSettingsChanged:true});
+      apply(draft);$('roleName').innerHTML=reportHeading(ids);
     });
+    $('letterWhy').value=previous.why||'';
+    $('letterStory').value=previous.story||automatic;
   };
-  $('restoreDraft').onclick=()=>modal('Restore the draft?','<p>This will replace your edits with the original letter for the current details.</p>','Restore',()=>{t.value=current.draft;t.oninput();t.scrollTop=0});
-  $('copyLetter').onclick=async()=>{
+  $('undoLetter').onclick=()=>{
+    if(!report.previousLetter||t.value!==report.draft)return;
+    Object.assign(report,report.previousLetter,{previousLetter:null,letterSettingsChanged:true});
+    apply(report.letter);$('roleName').innerHTML=reportHeading(report.ids);
+  };
+  $('restoreDraft').onclick=()=>modal('Restore the draft?','<p>This replaces your edits with the letter based on your current details and examples.</p>','Restore',()=>{
+    report.previousLetter={letter:t.value,draft:report.draft,ids:report.ids,letterNotes:report.letterNotes};
+    apply(report.draft);
+  });
+  function checkBeforeExport(label,run){
+    refresh();
+    if(!review.unfinished)return run();
+    modal('Unfinished letter','<p>Your letter still contains a prompt or placeholder. Replace it before sending it to an employer.</p>',label+' anyway',()=>{run()},'Keep editing');
+  }
+  $('copyLetter').onclick=()=>checkBeforeExport('Copy',async()=>{
     try{await navigator.clipboard.writeText(t.value);toast('Cover letter copied.')}
     catch{t.focus();t.select();if(document.execCommand?.('copy'))toast('Cover letter copied.');else toast('Your letter is selected. Press Ctrl+C or ⌘C to copy.')}
-  };
-  $('exportLetter').onclick=async()=>{
+  });
+  $('exportLetter').onclick=()=>checkBeforeExport('Download',async()=>{
     const b=$('exportLetter'),value=t.value,backup=b.innerHTML;
     b.disabled=true;b.textContent='Preparing…';
     try{
@@ -776,7 +830,8 @@ function renderLetter(){
     }catch{
       Documents.download(new Blob([value],{type:'text/plain;charset=utf-8'}),'Cover-letter.txt');
       toast('Word export is unavailable here. Saved a plain text copy instead.');
-    }finally{b.innerHTML=backup;b.disabled=false}
-  };
+    }finally{b.innerHTML=backup;b.disabled=!t.value.trim()}
+  });
 }
+
 updateForm();
